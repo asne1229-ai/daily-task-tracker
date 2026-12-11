@@ -183,7 +183,7 @@ const SUPABASE_KEY = "sb_publishable_JhsDv8cDN4ULwZBJklhGAA_FNEeo7J6";
 
 const APP_URL = "https://asne1229-ai.github.io/daily-task-tracker/";
 
-const supabase = window.supabase.createClient(
+const supabaseClient = window.supabase.createClient(
     SUPABASE_URL,
     SUPABASE_KEY
 );
@@ -221,7 +221,7 @@ function showRecovery() {
 async function loadTasks() {
     showMessage("Loading your tasks...");
 
-    const { data, error } = await supabase
+    const { data, error } = await supabaseClient
         .from("tasks")
         .select("*")
         .order("created_at", { ascending: false });
@@ -277,7 +277,7 @@ function displayTasks() {
 async function updateTask(task) {
     showMessage("Updating task...");
 
-    const { error } = await supabase
+    const { error } = await supabaseClient
         .from("tasks")
         .update({ completed: !task.completed })
         .eq("id", task.id);
@@ -297,7 +297,7 @@ async function deleteTask(task) {
 
     showMessage("Deleting task...");
 
-    const { error } = await supabase
+    const { error } = await supabaseClient
         .from("tasks")
         .delete()
         .eq("id", task.id);
@@ -325,7 +325,7 @@ async function() {
 
     showMessage("Sending password recovery email...");
 
-    const { error } = await supabase.auth.resetPasswordForEmail(email, {
+    const { error } = await supabaseClient.auth.resetPasswordForEmail(email, {
         redirectTo: APP_URL
     });
 
@@ -360,7 +360,7 @@ async function(event) {
     setBusy(button, true, "Save New Password");
     showMessage("Updating your password...");
 
-    const { error } = await supabase.auth.updateUser({
+    const { error } = await supabaseClient.auth.updateUser({
         password: newPassword
     });
 
@@ -373,7 +373,7 @@ async function(event) {
 
     document.getElementById("recoveryForm").reset();
 
-    await supabase.auth.signOut();
+    await supabaseClient.auth.signOut();
 
     currentUser = null;
     tasks = [];
@@ -393,7 +393,7 @@ async function(event) {
     const email = document.getElementById("email").value.trim();
     const password = document.getElementById("password").value;
 
-    const { data, error } = await supabase.auth.signInWithPassword({
+    const { data, error } = await supabaseClient.auth.signInWithPassword({
         email,
         password
     });
@@ -411,7 +411,7 @@ async function(event) {
 
 document.getElementById("logoutButton").onclick =
 async function() {
-    const { error } = await supabase.auth.signOut();
+    const { error } = await supabaseClient.auth.signOut();
 
     if (error) {
         showMessage("Sign out failed: " + error.message);
@@ -439,7 +439,7 @@ async function(event) {
     setBusy(button, true, "Add Task");
     showMessage("Saving task...");
 
-    const { error } = await supabase
+    const { error } = await supabaseClient
         .from("tasks")
         .insert({
             user_id: currentUser.id,
@@ -482,7 +482,7 @@ async function initializeApp() {
         return;
     }
 
-    const { data, error } = await supabase.auth.getSession();
+    const { data, error } = await supabaseClient.auth.getSession();
 
     if (error) {
         showMessage("Could not check login: " + error.message);
@@ -499,7 +499,7 @@ async function initializeApp() {
     }
 }
 
-supabase.auth.onAuthStateChange((event, session) => {
+supabaseClient.auth.onAuthStateChange((event, session) => {
     if (event === "PASSWORD_RECOVERY") {
         showRecovery();
     }
