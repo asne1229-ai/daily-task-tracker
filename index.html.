@@ -1,0 +1,385 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Daily Task Tracker</title>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
+<style>
+* { box-sizing: border-box; }
+
+body {
+    font-family: Arial, sans-serif;
+    background: #f1f5f9;
+    margin: 0;
+    padding: 25px 15px;
+    color: #1e293b;
+}
+
+.container {
+    max-width: 650px;
+    margin: 30px auto;
+    background: white;
+    padding: 25px;
+    border-radius: 14px;
+    box-shadow: 0 4px 18px rgba(0,0,0,.08);
+}
+
+h1 { color: #2563eb; margin-bottom: 5px; }
+.subtitle { color: #64748b; margin-top: 0; }
+
+input {
+    width: 100%;
+    padding: 12px;
+    margin: 8px 0;
+    border: 1px solid #cbd5e1;
+    border-radius: 7px;
+    font-size: 15px;
+}
+
+button {
+    border: 0;
+    border-radius: 7px;
+    padding: 11px 15px;
+    background: #2563eb;
+    color: white;
+    cursor: pointer;
+    font-size: 14px;
+}
+
+button:disabled { opacity: .55; cursor: wait; }
+
+button:hover { opacity: .9; }
+
+.secondary { background: #64748b; }
+.danger { background: #dc2626; }
+.success { background: #15803d; }
+
+.hidden { display: none; }
+
+.task-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background: #f1f5f9;
+    padding: 12px;
+    margin-top: 10px;
+    border-radius: 8px;
+}
+
+.task-name {
+    flex: 1;
+    overflow-wrap: anywhere;
+}
+
+.completed {
+    text-decoration: line-through;
+    color: #15803d;
+}
+
+.task-row button {
+    padding: 8px 10px;
+    font-size: 12px;
+}
+
+#message {
+    margin: 12px 0;
+    color: #475569;
+    overflow-wrap: anywhere;
+}
+
+#taskCount { color: #64748b; }
+
+@media (max-width: 480px) {
+    .container { padding: 18px; }
+    .task-row { flex-wrap: wrap; }
+}
+</style>
+</head>
+
+<body>
+
+<div class="container">
+    <h1>Daily Task Tracker</h1>
+    <p class="subtitle">Manage your daily activities</p>
+
+    <div id="loginSection">
+        <h3>Sign in to your account</h3>
+        <form id="loginForm">
+            <input type="email" id="email"
+                placeholder="Email address" required>
+            <input type="password" id="password"
+                placeholder="Password" required>
+            <button type="submit" id="loginButton">
+                Sign In
+            </button>
+        </form>
+    </div>
+
+    <div id="appSection" class="hidden">
+        <p>Signed in: <strong id="accountEmail"></strong></p>
+        <button class="secondary" id="logoutButton">
+            Sign Out
+        </button>
+
+        <hr style="border:0;border-top:1px solid #e2e8f0;margin:20px 0">
+
+        <h3>My Tasks</h3>
+
+        <form id="taskForm">
+            <input type="text" id="taskInput"
+                placeholder="Enter a new task..." required>
+            <button type="submit" id="addButton">
+                Add Task
+            </button>
+        </form>
+
+        <p id="taskCount"></p>
+        <div id="taskList"></div>
+    </div>
+
+    <p id="message"></p>
+</div>
+
+<script>
+const SUPABASE_URL = "https://zpgpibqyghpimavupbpw.supabase.co";
+const SUPABASE_KEY = "sb_publishable_JhsDv8cDN4ULwZBJklhGAA_FNEeo7J6";
+
+const supabase = window.supabase.createClient(
+    SUPABASE_URL,
+    SUPABASE_KEY
+);
+
+const loginSection = document.getElementById("loginSection");
+const appSection = document.getElementById("appSection");
+const message = document.getElementById("message");
+
+let currentUser = null;
+let tasks = [];
+
+function showMessage(text) {
+    message.textContent = text;
+}
+
+function setBusy(button, busy, normalText) {
+    button.disabled = busy;
+    button.textContent = busy ? "Please wait..." : normalText;
+}
+
+async function loadTasks() {
+    showMessage("Loading your tasks...");
+
+    const { data, error } = await supabase
+        .from("tasks")
+        .select("*")
+        .order("created_at", { ascending: false });
+
+    if (error) {
+        showMessage("Could not load tasks: " + error.message);
+        return;
+    }
+
+    tasks = data || [];
+    displayTasks();
+    showMessage("");
+}
+
+function displayTasks() {
+    const list = document.getElementById("taskList");
+    list.innerHTML = "";
+
+    const completedCount = tasks.filter(t => t.completed).length;
+    document.getElementById("taskCount").textContent =
+        tasks.length + " tasks · " + completedCount + " completed";
+
+    if (tasks.length === 0) {
+        list.textContent = "No tasks yet. Add your first task!";
+        return;
+    }
+
+    tasks.forEach(task => {
+        const row = document.createElement("div");
+        row.className = "task-row";
+
+        const name = document.createElement("span");
+        name.className = "task-name" +
+            (task.completed ? " completed" : "");
+        name.textContent = "📌 " + task.name;
+
+        const completeButton = document.createElement("button");
+        completeButton.className = "success";
+        completeButton.textContent = task.completed ? "Undo" : "Complete";
+
+        completeButton.onclick = () => updateTask(task);
+
+        const deleteButton = document.createElement("button");
+        deleteButton.className = "danger";
+        deleteButton.textContent = "Delete";
+
+        deleteButton.onclick = () => deleteTask(task);
+
+        row.append(name, completeButton, deleteButton);
+        list.appendChild(row);
+    });
+}
+
+async function updateTask(task) {
+    showMessage("Updating task...");
+
+    const { error } = await supabase
+        .from("tasks")
+        .update({ completed: !task.completed })
+        .eq("id", task.id);
+
+    if (error) {
+        showMessage("Update failed: " + error.message);
+        return;
+    }
+
+    await loadTasks();
+}
+
+async function deleteTask(task) {
+    if (!confirm("Are you sure you want to delete this task?")) {
+        return;
+    }
+
+    showMessage("Deleting task...");
+
+    const { error } = await supabase
+        .from("tasks")
+        .delete()
+        .eq("id", task.id);
+
+    if (error) {
+        showMessage("Delete failed: " + error.message);
+        return;
+    }
+
+    await loadTasks();
+}
+
+document.getElementById("loginForm").onsubmit = async function(event) {
+    event.preventDefault();
+
+    const button = document.getElementById("loginButton");
+    setBusy(button, true, "Sign In");
+    showMessage("Signing in...");
+
+    const email = document.getElementById("email").value.trim();
+    const password = document.getElementById("password").value;
+
+    const { data, error } = await supabase.auth.signInWithPassword({
+        email,
+        password
+    });
+
+    setBusy(button, false, "Sign In");
+
+    if (error) {
+        showMessage("Sign in failed: " + error.message);
+        return;
+    }
+
+    currentUser = data.user;
+    await showApp();
+};
+
+document.getElementById("logoutButton").onclick = async function() {
+    const { error } = await supabase.auth.signOut();
+
+    if (error) {
+        showMessage("Sign out failed: " + error.message);
+        return;
+    }
+
+    currentUser = null;
+    tasks = [];
+    appSection.classList.add("hidden");
+    loginSection.classList.remove("hidden");
+    showMessage("You have signed out.");
+};
+
+document.getElementById("taskForm").onsubmit = async function(event) {
+    event.preventDefault();
+
+    if (!currentUser) return;
+
+    const input = document.getElementById("taskInput");
+    const name = input.value.trim();
+
+    if (!name) return;
+
+    const button = document.getElementById("addButton");
+    setBusy(button, true, "Add Task");
+    showMessage("Saving task...");
+
+    const { error } = await supabase
+        .from("tasks")
+        .insert({
+            user_id: currentUser.id,
+            name: name,
+            completed: false
+        });
+
+    setBusy(button, false, "Add Task");
+
+    if (error) {
+        showMessage("Could not save task: " + error.message);
+        return;
+    }
+
+    input.value = "";
+    await loadTasks();
+};
+
+async function showApp() {
+    if (!currentUser) return;
+
+    loginSection.classList.add("hidden");
+    appSection.classList.remove("hidden");
+
+    document.getElementById("accountEmail").textContent =
+        currentUser.email;
+
+    await loadTasks();
+}
+
+async function initializeApp() {
+    showMessage("Checking your login...");
+
+    const { data, error } = await supabase.auth.getSession();
+
+    if (error) {
+        showMessage("Could not check login: " + error.message);
+        return;
+    }
+
+    currentUser = data.session ? data.session.user : null;
+
+    if (currentUser) {
+        await showApp();
+    } else {
+        loginSection.classList.remove("hidden");
+        appSection.classList.add("hidden");
+        showMessage("");
+    }
+}
+
+supabase.auth.onAuthStateChange((event, session) => {
+    if (event === "SIGNED_OUT") {
+        currentUser = null;
+        tasks = [];
+        appSection.classList.add("hidden");
+        loginSection.classList.remove("hidden");
+    }
+});
+
+initializeApp();
+</script>
+
+</body>
+</html>
