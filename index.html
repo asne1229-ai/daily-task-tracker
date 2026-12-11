@@ -51,12 +51,18 @@ button {
 }
 
 button:disabled { opacity: .55; cursor: wait; }
-
 button:hover { opacity: .9; }
 
 .secondary { background: #64748b; }
 .danger { background: #dc2626; }
 .success { background: #15803d; }
+
+.text-button {
+    background: none;
+    color: #2563eb;
+    padding: 8px 0;
+    text-decoration: underline;
+}
 
 .hidden { display: none; }
 
@@ -108,19 +114,45 @@ button:hover { opacity: .9; }
 
     <div id="loginSection">
         <h3>Sign in to your account</h3>
+
         <form id="loginForm">
             <input type="email" id="email"
                 placeholder="Email address" required>
+
             <input type="password" id="password"
                 placeholder="Password" required>
+
             <button type="submit" id="loginButton">
                 Sign In
+            </button>
+        </form>
+
+        <button type="button" class="text-button"
+            id="forgotPasswordButton">
+            Forgot Password?
+        </button>
+    </div>
+
+    <div id="recoverySection" class="hidden">
+        <h3>Choose a New Password</h3>
+        <p>Enter your new password below.</p>
+
+        <form id="recoveryForm">
+            <input type="password" id="newPassword"
+                placeholder="New password" minlength="6" required>
+
+            <input type="password" id="confirmPassword"
+                placeholder="Confirm new password" minlength="6" required>
+
+            <button type="submit" id="resetButton">
+                Save New Password
             </button>
         </form>
     </div>
 
     <div id="appSection" class="hidden">
         <p>Signed in: <strong id="accountEmail"></strong></p>
+
         <button class="secondary" id="logoutButton">
             Sign Out
         </button>
@@ -132,6 +164,7 @@ button:hover { opacity: .9; }
         <form id="taskForm">
             <input type="text" id="taskInput"
                 placeholder="Enter a new task..." required>
+
             <button type="submit" id="addButton">
                 Add Task
             </button>
@@ -148,12 +181,15 @@ button:hover { opacity: .9; }
 const SUPABASE_URL = "https://zpgpibqyghpimavupbpw.supabase.co";
 const SUPABASE_KEY = "sb_publishable_JhsDv8cDN4ULwZBJklhGAA_FNEeo7J6";
 
+const APP_URL = "https://asne1229-ai.github.io/daily-task-tracker/";
+
 const supabase = window.supabase.createClient(
     SUPABASE_URL,
     SUPABASE_KEY
 );
 
 const loginSection = document.getElementById("loginSection");
+const recoverySection = document.getElementById("recoverySection");
 const appSection = document.getElementById("appSection");
 const message = document.getElementById("message");
 
@@ -167,6 +203,19 @@ function showMessage(text) {
 function setBusy(button, busy, normalText) {
     button.disabled = busy;
     button.textContent = busy ? "Please wait..." : normalText;
+}
+
+function showLogin() {
+    loginSection.classList.remove("hidden");
+    recoverySection.classList.add("hidden");
+    appSection.classList.add("hidden");
+}
+
+function showRecovery() {
+    loginSection.classList.add("hidden");
+    recoverySection.classList.remove("hidden");
+    appSection.classList.add("hidden");
+    showMessage("Enter and confirm your new password.");
 }
 
 async function loadTasks() {
@@ -192,6 +241,7 @@ function displayTasks() {
     list.innerHTML = "";
 
     const completedCount = tasks.filter(t => t.completed).length;
+
     document.getElementById("taskCount").textContent =
         tasks.length + " tasks · " + completedCount + " completed";
 
@@ -212,13 +262,11 @@ function displayTasks() {
         const completeButton = document.createElement("button");
         completeButton.className = "success";
         completeButton.textContent = task.completed ? "Undo" : "Complete";
-
         completeButton.onclick = () => updateTask(task);
 
         const deleteButton = document.createElement("button");
         deleteButton.className = "danger";
         deleteButton.textContent = "Delete";
-
         deleteButton.onclick = () => deleteTask(task);
 
         row.append(name, completeButton, deleteButton);
@@ -262,7 +310,80 @@ async function deleteTask(task) {
     await loadTasks();
 }
 
-document.getElementById("loginForm").onsubmit = async function(event) {
+document.getElementById("forgotPasswordButton").onclick =
+async function() {
+    const email = document.getElementById("email").value.trim();
+
+    if (!email) {
+        showMessage("Please enter your email address first.");
+        document.getElementById("email").focus();
+        return;
+    }
+
+    const button = document.getElementById("forgotPasswordButton");
+    setBusy(button, true, "Forgot Password?");
+
+    showMessage("Sending password recovery email...");
+
+    const { error } = await supabase.auth.resetPasswordForEmail(email, {
+        redirectTo: APP_URL
+    });
+
+    setBusy(button, false, "Forgot Password?");
+
+    if (error) {
+        showMessage("Could not send recovery email: " + error.message);
+        return;
+    }
+
+    showMessage("Recovery email sent. Please check your inbox.");
+};
+
+document.getElementById("recoveryForm").onsubmit =
+async function(event) {
+    event.preventDefault();
+
+    const newPassword = document.getElementById("newPassword").value;
+    const confirmPassword = document.getElementById("confirmPassword").value;
+
+    if (newPassword.length < 6) {
+        showMessage("Password must contain at least 6 characters.");
+        return;
+    }
+
+    if (newPassword !== confirmPassword) {
+        showMessage("The passwords do not match.");
+        return;
+    }
+
+    const button = document.getElementById("resetButton");
+    setBusy(button, true, "Save New Password");
+    showMessage("Updating your password...");
+
+    const { error } = await supabase.auth.updateUser({
+        password: newPassword
+    });
+
+    setBusy(button, false, "Save New Password");
+
+    if (error) {
+        showMessage("Password update failed: " + error.message);
+        return;
+    }
+
+    document.getElementById("recoveryForm").reset();
+
+    await supabase.auth.signOut();
+
+    currentUser = null;
+    tasks = [];
+
+    showLogin();
+    showMessage("Your password has been changed. Please sign in with your new password.");
+};
+
+document.getElementById("loginForm").onsubmit =
+async function(event) {
     event.preventDefault();
 
     const button = document.getElementById("loginButton");
@@ -288,7 +409,8 @@ document.getElementById("loginForm").onsubmit = async function(event) {
     await showApp();
 };
 
-document.getElementById("logoutButton").onclick = async function() {
+document.getElementById("logoutButton").onclick =
+async function() {
     const { error } = await supabase.auth.signOut();
 
     if (error) {
@@ -298,12 +420,12 @@ document.getElementById("logoutButton").onclick = async function() {
 
     currentUser = null;
     tasks = [];
-    appSection.classList.add("hidden");
-    loginSection.classList.remove("hidden");
+    showLogin();
     showMessage("You have signed out.");
 };
 
-document.getElementById("taskForm").onsubmit = async function(event) {
+document.getElementById("taskForm").onsubmit =
+async function(event) {
     event.preventDefault();
 
     if (!currentUser) return;
@@ -340,6 +462,7 @@ async function showApp() {
     if (!currentUser) return;
 
     loginSection.classList.add("hidden");
+    recoverySection.classList.add("hidden");
     appSection.classList.remove("hidden");
 
     document.getElementById("accountEmail").textContent =
@@ -350,6 +473,14 @@ async function showApp() {
 
 async function initializeApp() {
     showMessage("Checking your login...");
+
+    const isRecoveryLink =
+        window.location.hash.includes("type=recovery");
+
+    if (isRecoveryLink) {
+        showRecovery();
+        return;
+    }
 
     const { data, error } = await supabase.auth.getSession();
 
@@ -363,18 +494,20 @@ async function initializeApp() {
     if (currentUser) {
         await showApp();
     } else {
-        loginSection.classList.remove("hidden");
-        appSection.classList.add("hidden");
+        showLogin();
         showMessage("");
     }
 }
 
 supabase.auth.onAuthStateChange((event, session) => {
+    if (event === "PASSWORD_RECOVERY") {
+        showRecovery();
+    }
+
     if (event === "SIGNED_OUT") {
         currentUser = null;
         tasks = [];
-        appSection.classList.add("hidden");
-        loginSection.classList.remove("hidden");
+        showLogin();
     }
 });
 
